@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>我的旅程 - Travel Planner</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        /* 隱藏捲軸但保留功能 */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        /* 基礎設定 */
+        body { 
+            background-color: #f3f4f6; 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; 
+            -webkit-tap-highlight-color: transparent; 
+        }
+        
+        /* 卡片樣式 */
+        .app-card { 
+            background-color: white; 
+            border-radius: 1rem; 
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1); 
+            border: 1px solid #e5e7eb;
+            transition: all 0.2s; 
+        }
+        .app-card:active { transform: scale(0.98); background-color: #f9fafb; }
+        
+        /* 底部導航樣式 */
+        .nav-item { transition: all 0.2s; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 20%; height: 100%; color: #9ca3af; }
+        .nav-active { color: #2563eb; font-weight: 600; transform: translateY(-2px); }
+
+        /* 進場動畫 */
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fade { animation: fadeIn 0.3s ease-out forwards; }
+    </style>
+</head>
+<body>
+
+<div id="app" class="max-w-md mx-auto h-screen bg-gray-50 flex flex-col shadow-2xl relative overflow-hidden border-x border-gray-200">
+
+    <!-- ==================== A. 首頁：旅程列表 ==================== -->
+    <div v-if="currentView === 'home'" class="flex-1 overflow-y-auto no-scrollbar p-6">
+        <div class="flex justify-between items-end mb-6 mt-2">
+            <div>
+                <h1 class="text-2xl font-bold text-gray-800">我的旅程</h1>
+                <p class="text-gray-500 text-sm mt-1">共 {{ trips.length }} 個計畫</p>
+            </div>
+            <div class="flex gap-2">
+                <!-- 備份按鈕 -->
+                <button @click="showDataModal = true" class="bg-white border border-gray-200 text-gray-600 w-10 h-10 rounded-full shadow-sm flex items-center justify-center hover:bg-gray-50 active:scale-95">
+                    <i class="fas fa-archive"></i>
+                </button>
+                <!-- 新增按鈕 -->
+                <button @click="openAddTripModal" class="bg-blue-600 text-white w-10 h-10 rounded-full shadow-lg flex items-center justify-center hover:bg-blue-700 active:scale-95">
+                    <i class="fas fa-plus"></i>
+                </button>
+            </div>
+        </div>
+
+        <div class="space-y-4">
+            <div v-for="(trip, index) in trips" :key="trip.id" 
+                 @click="enterTrip(trip.id)"
+                 class="relative rounded-2xl p-5 h-40 flex flex-col justify-between text-white shadow-lg cursor-pointer overflow-hidden animate-fade"
+                 :class="getGradient(trip.theme)"
+                 :style="{ animationDelay: `${index * 50}ms` }"
+            >
+                <div class="absolute top-4 right-4 flex gap-2 z-10">
+                    <button @click.stop="duplicateTrip(trip)" class="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center backdrop-blur-sm transition-all active:scale-90"><i class="far fa-copy text-sm"></i></button>
+                    <button @click.stop="confirmDelete('trip', trip.id)" class="w-8 h-8 rounded-full bg-white/20 hover:bg-red-500/80 flex items-center justify-center backdrop-blur-sm transition-all active:scale-90"><i class="fas fa-trash-alt text-sm"></i></button>
+                </div>
+                
+                <div class="z-10">
+                    <h2 class="text-xl font-bold mb-1 shadow-sm">{{ trip.title }}</h2>
+                    <div class="flex items-center gap-1 text-white/90 text-xs font-medium">
+                        <i class="far fa-calendar-alt"></i><span>{{ trip.startDate }} ~ {{ trip.endDate }}</span>
+                    </div>
+                </div>
+                <div class="flex justify-between items-end z-10">
+                    <span class="bg-white/20 backdrop-blur-md px-2 py-0.5 rounded text-xs">{{ getDuration(trip.startDate, trip.endDate) }} 天</span>
+                    <span class="bg-white text-blue-600 px-3 py-1 rounded-full text-xs font-bold shadow-sm">{{ getDaysLeft(trip.startDate) }}</span>
+                </div>
+            </div>
+            
+            <div v-if="trips.length === 0" class="text-center text-gray-400 mt-20">
+                <i class="fas fa-plane-departure text-4xl mb-3 opacity-30"></i>
+                <p>還沒有行程，按右上角「+」開始吧！</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== B. 詳細規劃頁面 ==================== -->
+    <div v-else class="flex flex-col h-full bg-gray-50">
+        <!-- 頂部導航 -->
+        <div class="bg-white px-4 py-3 shadow-sm z-30 flex justify-between items-center sticky top-0 border-b border-gray-100">
+            <button @click="backToHome" class="text-gray-500 hover:text-gray-800 w-10 h-10 flex items-center justify-center rounded-full hover:bg-gray-100 active:bg-gray-200"><i class="fas fa-chevron-left"></i></button>
+            <div class="text-center overflow-hidden px-2">
+                <h1 class="font-bold text-gray-800 truncate max-w-[200px]">{{ currentTrip.title }}</h1>
+                <p class="text-[10px] text-gray-500">{{ currentTrip.startDate }} ~ {{ currentTrip.endDate }}</p>
+            </div>
+            <button @click="openTripSettings" class="w-10 h-10 flex items-center justify-center text-gray-500 hover:text-blue-600 active:bg-gray-100 rounded-full">
+                <i class="fas fa-cog"></i>
+            </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto no-scrollbar relative pb-24">
+             
+             <!-- 1. 行程 Tab -->
+             <div v-if="activeTab === 'itinerary'">
+                <div class="sticky top-0 bg-white/95 backdrop-blur-sm z-20 overflow-x-auto whitespace-nowrap no-scrollbar border-b border-gray-100 pt-2 pb-2 shadow-sm">
+                    <div class="flex p-2 gap-2">
+                         <button v-for="(day, idx) in currentTripData.days" :key="idx" @click="currentDayIndex = idx" class="px-4 py-1.5 rounded-full text-sm font-bold flex flex-col items-center min-w-[60px] transition-all border" :class="currentDayIndex === idx ? 'bg-blue-600 border-blue-600 text-white shadow-md' : 'bg-white border-gray-200 text-gray-400 hover:bg-gray-50'">
+                            <span>D{{ idx + 1 }}</span>
+                            <span class="text-[10px] opacity-80 font-normal">{{ formatDateSimple(day.date) }}</span>
+                         </button>
+                    </div>
+                </div>
+
+                <div class="p-4 space-y-3">
+                    <!-- 快速新增列 -->
+                    <div class="relative bg-white border border-blue-100 rounded-xl flex items-center overflow-hidden shadow-sm">
+                        <div class="pl-3 text-blue-500"><i class="fas fa-magic"></i></div>
+                        <input v-model="quickPlanInput" 
+                               @keyup.enter="quickAddPlan" 
+                               placeholder="輸入行程 (例: 10:00 早餐)" 
+                               class="flex-1 p-3 text-sm focus:outline-none bg-transparent">
+                        <button @click="quickAddPlan" class="bg-blue-50 text-blue-600 px-4 py-3 text-xs font-bold hover:bg-blue-100 border-l border-blue-100">新增</button>
+                    </div>
+
+                    <div v-if="currentDayPlans.length === 0" class="text-center mt-8 p-6 border-2 border-dashed border-gray-200 rounded-xl text-gray-400 cursor-pointer hover:bg-gray-50 hover:border-blue-300 transition-colors" @click="openAddModal">
+                        <i class="fas fa-map-marked-alt text-3xl mb-2"></i>
+                        <p class="text-sm">這天還沒有行程，點此新增</p>
+                    </div>
+                    
+                    <!-- 行程列表 -->
+                    <div v-for="(plan, idx) in currentDayPlans" :key="plan.id" @click="openEditPlan(idx)" class="app-card p-4 relative group">
+                        <div class="flex justify-between items-start">
+                            <div class="flex gap-3 overflow-hidden w-full">
+                                <div class="text-blue-600 font-bold text-lg pt-0.5 w-12 flex-shrink-0">{{ plan.time }}</div>
+                                <div class="flex-1 min-w-0 pr-8">
+                                    <h3 class="font-bold text-gray-800 text-lg truncate">{{ plan.title }}</h3>
+                                    
+                                    <!-- 地點導航按鈕 -->
+                                    <div v-if="plan.placeName" class="mt-1">
+                                        <a :href="getMapUrl(plan.placeName)" 
+                                           target="_blank" 
+                                           @click.stop 
+                                           class="inline-flex items-center gap-1 text-blue-500 text-sm hover:underline">
+                                            <i class="fas fa-map-marker-alt"></i> {{ plan.placeName }}
+                                        </a>
+                                    </div>
+                                    
+                                    <div v-if="plan.transport" class="text-gray-400 text-xs mt-1 bg-gray-100 px-2 py-0.5 rounded w-fit">{{ plan.transport }}</div>
+                                </div>
+                            </div>
+                        </div>
+                        <button @click.stop="confirmDelete('plan', plan.id)" class="absolute top-4 right-4 text-gray-300 hover:text-red-500 p-2"><i class="fas fa-trash-alt"></i></button>
+                    </div>
+                </div>
+                
+                <!-- 懸浮新增按鈕 (FAB) -->
+                <div class="fixed bottom-24 right-5 z-30 animate-fade">
+                    <button @click="openAddModal" class="bg-blue-600 text-white w-14 h-14 rounded-full shadow-xl flex items-center justify-center hover:bg-blue-700 active:scale-90 transition-all">
+                        <i class="fas fa-plus text-xl"></i>
+                    </button>
+                </div>
+             </div>
+             
+             <!-- 2. 記帳 Tab -->
+             <div v-if="activeTab === 'money'" class="p-4 space-y-4">
+                 <!-- 預算卡片 -->
+                 <div class="bg-gradient-to-r from-rose-500 to-pink-600 text-white p-5 rounded-2xl shadow-lg relative overflow-hidden transition-colors duration-500" :class="isOverBudget ? 'from-red-600 to-red-500' : ''">
+                     <div class="relative z-10">
+                         <div class="text-xs text-white/80 font-bold mb-1">我的實際花費 (NT$)</div>
+                         <div class="text-4xl font-mono font-bold mb-3">{{ myTotalCost.toLocaleString() }}</div>
+                         <div class="w-full bg-black/20 h-2 rounded-full mb-2 overflow-hidden">
+                             <div class="bg-white h-full rounded-full" :style="{ width: Math.min((myTotalCost / (currentTripData.budget || 1)) * 100, 100) + '%' }"></div>
+                         </div>
+                         <div class="flex justify-between items-end">
+                             <div class="text-xs text-white/90">
+                                 <span v-if="isOverBudget" class="font-bold text-yellow-300"><i class="fas fa-exclamation-triangle"></i> 已超支</span>
+                                 <span v-else>已用 {{ Math.round((myTotalCost / (currentTripData.budget || 1)) * 100) }}%</span>
+                             </div>
+                             <div class="text-right">
+                                 <button @click="openBudgetModal" class="text-xs bg-white/20 hover:bg-white/30 px-2 py-1 rounded mb-1 flex items-center gap-1"><i class="fas fa-coins text-yellow-300"></i> 預算: {{ Number(currentTripData.budget).toLocaleString() }}</button>
+                                 <div class="text-sm font-bold opacity-90">{{ isOverBudget ? '超支' : '剩餘' }} ${{ Math.abs(currentTripData.budget - myTotalCost).toLocaleString() }}</div>
+                             </div>
+                         </div>
+                     </div>
+                 </div>
+
+                 <!-- 分帳卡片 -->
+                 <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+                     <h3 class="font-bold text-gray-600 mb-2 text-sm flex items-center"><i class="fas fa-hand-holding-usd text-green-500 mr-2"></i>分帳結餘</h3>
+                     <div class="flex justify-between items-center bg-gray-50 p-3 rounded-lg">
+                         <div class="text-sm font-bold text-gray-600">
+                             <span v-if="splitResult === 0">目前不相欠</span>
+                             <span v-else-if="splitResult > 0">他人 給 <span class="text-green-600">我</span></span>
+                             <span v-else><span class="text-rose-500">我</span> 給 他人</span>
+                         </div>
+                         <div class="text-xl font-mono font-bold text-gray-800" v-if="splitResult !== 0">
+                             NT$ {{ Math.abs(splitResult).toLocaleString() }}
+                         </div>
+                     </div>
+                 </div>
+
+                 <button @click="openAddModal" class="w-full py-3 bg-yellow-500 text-white rounded-xl font-bold shadow-md hover:bg-yellow-600 active:scale-95 transition-transform"><i class="fas fa-receipt mr-2"></i> 記一筆</button>
+                 
+                 <!-- 消費列表 -->
+                 <div class="space-y-2">
+                     <div v-if="currentTripData.expenses.length === 0" class="text-center py-10 text-gray-400 text-sm">尚無消費紀錄</div>
+                     <div v-for="(ex, index) in currentTripData.expenses" :key="ex.id" @click="editExpense(index)" class="app-card p-3 flex justify-between items-center relative overflow-hidden">
+                         <div class="absolute left-0 top-0 bottom-0 w-1" :class="ex.payer === 'me' ? 'bg-green-500' : 'bg-gray-300'"></div>
+                         <div class="flex items-center gap-3 pl-2">
+                             <div class="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm" :class="getExpenseColor(ex.type)">{{ ex.type ? ex.type[0] : '支' }}</div>
+                             <div>
+                                 <div class="font-bold text-gray-800 flex items-center gap-2">{{ ex.title }}<span class="text-[10px] px-1.5 py-0.5 rounded border" :class="ex.payer === 'me' ? 'border-green-200 text-green-600 bg-green-50' : 'border-gray-200 text-gray-500 bg-gray-50'">{{ ex.payer === 'me' ? '我付' : '他付' }}</span></div>
+                                 <div class="text-xs text-gray-400 flex gap-2 items-center">
+                                     <span class="font-mono">{{ formatDateSimple(ex.date) }}</span>
+                                     <span v-if="ex.splitType === 'personal'" class="text-orange-500 border border-orange-200 px-1 rounded bg-orange-50">個人</span>
+                                     <span v-if="ex.splitType === 'advance'" class="text-purple-500 border border-purple-200 px-1 rounded bg-purple-50">代墊</span>
+                                     <span v-else-if="ex.splitType === 'shared'" class="text-blue-400">共同</span>
+                                 </div>
+                             </div>
+                         </div>
+                         <div class="flex items-center gap-3"><span class="font-mono font-bold text-lg text-gray-700">¥{{ Number(ex.amount).toLocaleString() }}</span><button @click.stop="confirmDelete('expense', ex.id)" class="text-gray-300 hover:text-red-500 p-2"><i class="fas fa-trash-alt"></i></button></div>
+                     </div>
+                 </div>
+             </div>
+
+             <!-- 3. 清單 Tab -->
+             <div v-if="activeTab === 'list'" class="p-4 space-y-6">
+                 <div class="app-card p-4">
+                     <div class="flex justify-between items-center mb-3"><h3 class="font-bold text-pink-500 flex items-center gap-2"><i class="fas fa-shopping-bag"></i> 購物清單</h3><button @click="openAddList('shopping')" class="text-xs bg-pink-50 text-pink-600 px-3 py-1 rounded-full font-bold">+ 新增</button></div>
+                     <div v-if="(!currentTripData.shopping || currentTripData.shopping.length === 0)" class="text-center py-4 text-gray-300 text-sm">還沒有項目</div>
+                     <div class="space-y-2">
+                         <div v-for="(item, idx) in currentTripData.shopping" :key="item.id" class="flex items-center justify-between border-b border-gray-100 pb-2 last:border-0">
+                             <label class="flex items-center gap-3 flex-1 cursor-pointer select-none"><input type="checkbox" v-model="item.checked" @change="saveAll" class="w-5 h-5 accent-pink-500 rounded border-gray-300"><span :class="item.checked ? 'text-gray-300 line-through' : 'text-gray-700'">{{ item.name }}</span></label>
+                             <button @click="confirmDelete('list-shopping', idx)" class="text-gray-300 hover:text-red-500 p-2"><i class="fas fa-times"></i></button>
+                         </div>
+                     </div>
+                 </div>
+                 <div class="app-card p-4">
+                     <div class="flex justify-between items-center mb-3"><h3 class="font-bold text-indigo-500 flex items-center gap-2"><i class="fas fa-suitcase"></i> 行前準備</h3><button @click="openAddList('prep')" class="text-xs bg-indigo-50 text-indigo-600 px-3 py-1 rounded-full font-bold">+ 新增</button></div>
+                     <div v-if="(!currentTripData.prep || currentTripData.prep.length === 0)" class="text-center py-4 text-gray-300 text-sm">還沒有項目</div>
+                     <div class="space-y-2">
+                         <div v-for="(item, idx) in currentTripData.prep" :key="item.id" class="flex items-center justify-between border-b border-gray-100 pb-2 last:border-0">
+                             <label class="flex items-center gap-3 flex-1 cursor-pointer select-none"><input type="checkbox" v-model="item.checked" @change="saveAll" class="w-5 h-5 accent-indigo-500 rounded border-gray-300"><span :class="item.checked ? 'text-gray-300 line-through' : 'text-gray-700'">{{ item.name }}</span></label>
+                             <button @click="confirmDelete('list-prep', idx)" class="text-gray-300 hover:text-red-500 p-2"><i class="fas fa-times"></i></button>
+                         </div>
+                     </div>
+                 </div>
+             </div>
+
+             <!-- 4. 收藏 Tab -->
+             <div v-if="activeTab === 'collection'" class="h-full flex flex-col bg-gray-50">
+                <div class="bg-white p-4 sticky top-0 z-20 shadow-sm border-b border-gray-100">
+                    <div class="relative rounded-xl bg-gray-100 flex items-center">
+                        <div class="absolute left-4 text-gray-400"><i class="fas fa-map-marked-alt"></i></div>
+                        <input v-model="collectionSearch" type="search" @keyup.enter="triggerSearch" placeholder="搜尋地點..." class="w-full bg-transparent py-3 pl-11 pr-20 text-sm outline-none">
+                        <a :href="getMapUrl(collectionSearch)" target="_blank" class="absolute right-1 top-1 bottom-1 bg-white border border-gray-200 text-blue-500 px-3 rounded-lg font-bold text-xs flex items-center justify-center no-underline shadow-sm" @click="if(!collectionSearch) { $event.preventDefault(); alert('請先輸入地點'); }">搜尋</a>
+                    </div>
+                </div>
+                <div class="flex border-b border-gray-200 bg-white z-20">
+                    <button v-for="type in ['toy', 'spot', 'food']" :key="type" @click="collectionTab = type" class="flex-1 py-3 text-sm font-bold relative transition-colors" :class="collectionTab === type ? 'text-blue-600' : 'text-gray-400'">
+                        {{ type === 'toy' ? '模玩' : type === 'spot' ? '景點' : '美食' }}
+                        <div v-if="collectionTab === type" class="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-1 bg-blue-600 rounded-t-full"></div>
+                    </button>
+                </div>
+                <div class="p-4 flex-1 overflow-y-auto">
+                    <div class="relative mb-4 rounded-xl bg-white border border-gray-200 flex items-center overflow-hidden shadow-sm">
+                        <select v-model="quickAddType" class="bg-gray-50 text-xs font-bold text-gray-600 py-3 pl-2 pr-1 border-r outline-none h-full"><option value="toy">模玩</option><option value="spot">景點</option><option value="food">美食</option></select>
+                        <input v-model="quickCollectionName" type="search" @keyup.enter="quickAddCollection" placeholder="快速收藏..." class="flex-1 bg-transparent py-3 pl-3 pr-16 text-sm outline-none">
+                        <button @click="quickAddCollection" class="absolute right-1 top-1 bottom-1 bg-blue-600 text-white px-3 rounded-lg font-bold text-xs hover:bg-blue-700">新增</button>
+                    </div>
+                    <div class="flex justify-end gap-2 mb-4">
+                        <button @click="toggleSortArea" class="px-3 py-1 rounded-md text-xs font-bold flex items-center gap-1 transition-colors border" :class="sortByArea ? 'bg-blue-50 border-blue-200 text-blue-600' : 'bg-white border-gray-200 text-gray-500 hover:bg-gray-100'"><i class="fas fa-map-marker-alt"></i> {{ sortByArea ? '已按區域' : '按區域' }}</button>
+                    </div>
+                    <button @click="openAddCollectionModal" class="w-full py-3 border-2 border-dashed border-gray-300 rounded-xl text-gray-400 font-bold mb-6 hover:border-blue-400 hover:text-blue-500 hover:bg-blue-50 transition-all flex items-center justify-center gap-2"><i class="fas fa-plus"></i> 完整新增</button>
+                    <div class="space-y-3 pb-6">
+                        <div v-if="currentCollectionList.length === 0" class="text-center py-10 text-gray-400"><i class="fas fa-folder-open text-4xl mb-2 opacity-30"></i><p>尚無收藏</p></div>
+                        <div v-for="(item, idx) in currentCollectionList" :key="item.id" @click="editCollection(item)" class="app-card p-4 flex items-start gap-3 cursor-pointer">
+                            <div class="pt-1" @click.stop><input type="checkbox" v-model="item.visited" @change="saveAll" class="w-5 h-5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"></div>
+                            <div class="flex-1 min-w-0">
+                                <h3 class="font-bold text-lg text-gray-800" :class="{'line-through text-gray-400': item.visited}">{{ item.name }}</h3>
+                                <p class="text-xs text-gray-500 mt-1" v-if="item.area"><i class="fas fa-map-pin mr-1 text-red-400"></i>{{ item.area }}</p>
+                                <p class="text-sm text-gray-500 mt-2 line-clamp-2" v-if="item.note">{{ item.note }}</p>
+                                <div class="flex gap-3 mt-2">
+                                    <a :href="getMapUrl(item.name)" target="_blank" @click.stop class="text-xs text-blue-500 hover:underline flex items-center gap-1 no-underline p-1 -ml-1"><i class="fas fa-map-marked-alt"></i> 地圖</a>
+                                    <a v-if="item.url" :href="formatUrl(item.url)" target="_blank" @click.stop class="text-xs text-emerald-500 hover:underline flex items-center gap-1 no-underline p-1"><i class="fas fa-link"></i> 網頁</a>
+                                </div>
+                            </div>
+                            <button @click.stop="confirmDelete('collection', item.id)" class="text-gray-300 hover:text-red-500 p-2"><i class="fas fa-trash-alt"></i></button>
+                        </div>
+                    </div>
+                </div>
+             </div>
+
+             <!-- 5. 匯率 Tab -->
+             <div v-if="activeTab === 'currency'" class="p-4 space-y-4">
+                 <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden mt-4">
+                     <div class="p-4 border-b border-gray-100 flex justify-between items-center bg-gray-50">
+                         <div class="flex items-center gap-2">
+                            <span class="font-bold text-gray-700 text-sm"><i class="fas fa-coins text-yellow-500 mr-2"></i>即時換算</span>
+                            <span v-if="loadingRates" class="text-xs text-gray-400 flex items-center gap-1"><i class="fas fa-spinner fa-spin"></i> 更新中...</span>
+                            <span v-else class="text-[10px] text-gray-400">更新: {{ lastUpdated }}</span>
+                         </div>
+                         <div class="flex gap-3">
+                             <button @click="fetchRates" class="text-xs text-blue-500 font-bold hover:text-blue-600"><i class="fas fa-sync-alt mr-1"></i>更新</button>
+                             <button @click="showRateEdit = !showRateEdit" class="text-xs text-gray-400 hover:text-blue-500 underline">{{ showRateEdit ? '完成' : '設定' }}</button>
+                         </div>
+                     </div>
+                     <div v-if="showRateEdit" class="bg-blue-50 p-3 grid grid-cols-2 gap-2 text-xs border-b border-gray-100">
+                         <div v-for="(rate, key) in rates" :key="key" class="flex items-center gap-1 bg-white p-2 rounded border border-blue-100">
+                             <span class="font-bold w-8 text-gray-700">{{ key }}</span>
+                             <input type="number" v-model="rates[key]" class="w-full outline-none text-right text-blue-600 bg-transparent" step="0.0001">
+                         </div>
+                     </div>
+                     <div class="p-4 grid grid-cols-2 gap-3" v-else>
+                         <div v-for="(rate, key) in rates" :key="key" class="bg-gray-50 p-2 rounded text-center border border-gray-100">
+                             <div class="text-xs text-gray-400 font-bold">{{ key }}</div>
+                             <div class="text-sm font-mono text-gray-800">{{ rate }}</div>
+                         </div>
+                     </div>
+                     <div class="p-6 bg-white border-t border-gray-100">
+                         <div class="flex items-center gap-2 mb-6">
+                             <select v-model="calcCurrency" class="bg-gray-100 font-bold text-gray-700 p-3 rounded-xl text-base border-r-8 border-transparent outline-none">
+                                 <option value="JPY">JPY 日幣</option>
+                                 <option value="USD">USD 美金</option>
+                                 <option value="KRW">KRW 韓元</option>
+                                 <option value="CNY">CNY 人民幣</option>
+                                 <option value="EUR">EUR 歐元</option>
+                                 <option value="AUD">AUD 澳幣</option>
+                             </select>
+                             <button @click="calcDirection = calcDirection === 'toTWD' ? 'toForeign' : 'toTWD'" 
+                                     class="flex-1 py-3 px-4 rounded-xl text-sm font-bold bg-blue-50 text-blue-600">
+                                 <span v-if="calcDirection === 'toTWD'">換成 台幣 <i class="fas fa-arrow-right ml-1"></i></span>
+                                 <span v-else>台幣 換成 <i class="fas fa-arrow-right ml-1"></i></span>
+                             </button>
+                         </div>
+                         <div class="flex flex-col items-center">
+                             <input type="number" v-model="calcAmount" placeholder="輸入金額" class="text-center text-4xl font-bold text-gray-800 outline-none w-full mb-4 placeholder-gray-200">
+                             <div class="w-full border-t border-gray-100 my-4"></div>
+                             <div class="text-center">
+                                 <span class="text-xs text-gray-400 block mb-2">{{ calcDirection === 'toTWD' ? `${calcAmount || 0} ${calcCurrency} =` : `${calcAmount || 0} TWD =` }}</span>
+                                 <span class="text-5xl font-mono font-bold text-blue-600 tracking-tight">{{ calcResult }}</span>
+                                 <span class="text-lg text-gray-400 ml-2 font-bold">{{ calcDirection === 'toTWD' ? 'TWD' : calcCurrency }}</span>
+                             </div>
+                         </div>
+                         <div class="flex justify-center mt-8">
+                             <button @click="calcAmount = ''" class="text-sm bg-gray-100 text-gray-500 px-6 py-2 rounded-full hover:bg-gray-200 flex items-center"><i class="fas fa-redo-alt mr-2"></i> 重置</button>
+                         </div>
+                     </div>
+                 </div>
+             </div>
+
+        </div>
+
+        <!-- 底部導航 -->
+        <div class="bg-white border-t flex justify-around items-center h-16 shadow-[0_-5px_15px_rgba(0,0,0,0.05)] z-40 fixed bottom-0 w-full max-w-md text-[10px]">
+            <button @click="activeTab='itinerary'" :class="activeTab==='itinerary'?'nav-active':'nav-inactive'" class="nav-item"><i class="fas fa-calendar-alt text-xl mb-1"></i><span>行程</span></button>
+            <button @click="activeTab='money'" :class="activeTab==='money'?'nav-active':'nav-inactive'" class="nav-item"><i class="fas fa-wallet text-xl mb-1"></i><span>記帳</span></button>
+            <button @click="activeTab='list'" :class="activeTab==='list'?'nav-active':'nav-inactive'" class="nav-item"><i class="fas fa-check-square text-xl mb-1"></i><span>清單</span></button>
+            <button @click="activeTab='collection'" :class="activeTab==='collection'?'nav-active':'nav-inactive'" class="nav-item"><i class="fas fa-heart text-xl mb-1"></i><span>收藏</span></button>
+            <button @click="activeTab='currency'" :class="activeTab==='currency'?'nav-active':'nav-inactive'" class="nav-item"><i class="fas fa-exchange-alt text-xl mb-1"></i><span>匯率</span></button>
+        </div>
+    </div>
+
+    <!-- 8. 資料備份 Modal (修復重點) -->
+    <div v-if="showDataModal" class="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4 backdrop-blur-sm animate-fade">
+        <div class="bg-white w-full max-w-xs rounded-2xl p-6 shadow-2xl text-center">
+            <h3 class="font-bold text-lg text-gray-800 mb-2">資料備份與還原</h3>
+            <p class="text-xs text-gray-400 mb-6">您的資料目前儲存在瀏覽器中。建議定期備份以免遺失。</p>
+            <div class="space-y-4">
+                <button @click="exportData" class="w-full py-3 bg-blue-50 text-blue-600 rounded-xl font-bold hover:bg-blue-100 flex items-center justify-center gap-2"><i class="fas fa-download"></i> 下載備份檔案</button>
+                <div class="relative py-2"><div class="absolute inset-0 flex items-center"><span class="w-full border-t border-gray-200"></span></div><div class="relative flex justify-center text-xs"><span class="bg-white px-2 text-gray-400">或是</span></div></div>
+                <!-- 修復：使用 relative 和 overflow-hidden 限制 input 範圍 -->
+                <label class="relative w-full py-3 bg-gray-800 text-white rounded-xl font-bold hover:bg-gray-700 cursor-pointer flex items-center justify-center gap-2 overflow-hidden">
+                    <i class="fas fa-upload"></i> 匯入備份檔案
+                    <input type="file" @change="importData" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" accept=".json">
+                </label>
+            </div>
+            <!-- 修復：加大按鈕，並獨立在 input 之外 -->
+            <button @click="closeBackup" class="mt-6 w-full py-3 text-gray-500 bg-gray-100 rounded-xl font-bold hover:bg-gray-200">關閉</button>
+        </div>
+    </div>
+
+    <!-- 6. 編輯預算 Modal -->
+    <div v-if="showBudgetModal" class="fixed inset-0 bg-black/60 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm" @click.self="showBudgetModal=false">
+        <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-6 animate-fade">
+             <h3 class="font-bold text-lg mb-4 text-gray-800">設定旅程總預算</h3>
+             <div class="space-y-4">
+                 <div><label class="text-xs font-bold text-gray-500">金額 (TWD)</label><input type="number" v-model="newBudget" class="w-full border-2 border-gray-100 p-3 rounded-xl font-mono text-xl focus:border-blue-500 outline-none"></div>
+                 <button @click="saveBudget" class="w-full bg-blue-600 text-white py-3 rounded-xl font-bold shadow-lg">儲存設定</button>
+             </div>
+        </div>
+    </div>
+
+    <!-- 刪除彈窗 -->
+    <div v-if="showDeleteModal" class="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-4 backdrop-blur-sm animate-fade">
+        <div class="bg-white rounded-2xl p-6 w-full max-w-xs shadow-2xl text-center">
+            <div class="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4 text-red-500 text-xl"><i class="fas fa-exclamation-triangle"></i></div>
+            <h3 class="font-bold text-lg text-gray-800 mb-2">確定要刪除嗎？</h3><p class="text-gray-500 text-sm mb-6">此動作無法復原，資料將會永久消失。</p>
+            <div class="flex gap-3"><button @click="showDeleteModal = false" class="flex-1 py-3 bg-gray-100 text-gray-600 rounded-xl font-bold">取消</button><button @click="executeDelete" class="flex-1 py-3 bg-red-500 text-white rounded-xl font-bold shadow-lg">刪除</button></div>
+        </div>
+    </div>
+
+    <!-- 5. 新增清單 Modal -->
+    <div v-if="showListModal" class="fixed inset-0 bg-black/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" @click.self="showListModal=false">
+        <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-6 animate-fade">
+             <h3 class="font-bold text-lg mb-4 text-gray-800">新增{{ listType === 'shopping' ? '購物清單' : '行前準備' }}項目</h3>
+             <div class="space-y-4">
+                 <div><label class="text-xs font-bold text-gray-500">項目名稱</label><input v-model="newList.name" @keyup.enter="saveList" class="w-full border-2 border-gray-100 p-3 rounded-xl focus:border-blue-500 focus:outline-none" :placeholder="listType === 'shopping' ? '想買什麼？' : '要帶什麼？'"></div>
+                 <button @click="saveList" class="w-full py-3 rounded-xl font-bold shadow-lg text-white mt-2 transition-all" :class="listType === 'shopping' ? 'bg-pink-500 hover:bg-pink-600' : 'bg-indigo-500 hover:bg-indigo-600'">加入清單</button>
+             </div>
+        </div>
+    </div>
+
+    <!-- Add Trip Modal -->
+    <div v-if="showAddTripModal" class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showAddTripModal=false">
+        <div class="bg-white w-full max-w-sm rounded-2xl p-6 shadow-2xl animate-fade">
+            <h3 class="font-bold text-xl text-gray-800 mb-4">建立新旅程</h3>
+            <div class="space-y-4"><div><label class="block text-xs font-bold text-gray-500 mb-1">名稱</label><input v-model="newTrip.title" placeholder="例如：東京五天四夜" class="w-full border-2 border-gray-100 p-3 rounded-xl focus:border-blue-500 focus:outline-none"></div><div class="grid grid-cols-2 gap-3"><div><label class="block text-xs font-bold text-gray-500 mb-1">出發</label><input type="date" v-model="newTrip.startDate" class="w-full border-2 border-gray-100 p-3 rounded-xl"></div><div><label class="block text-xs font-bold text-gray-500 mb-1">結束</label><input type="date" v-model="newTrip.endDate" class="w-full border-2 border-gray-100 p-3 rounded-xl"></div></div><div><label class="block text-xs font-bold text-gray-500 mb-2">主題色</label><div class="flex gap-3"><button v-for="c in ['purple','green','blue','orange']" :key="c" @click="newTrip.theme = c" class="w-8 h-8 rounded-full ring-4 ring-offset-2 transition-all" :class="[getThemeBg(c), newTrip.theme === c ? `ring-${getThemeRing(c)}` : 'ring-transparent']"></button></div></div></div>
+            <div class="flex gap-3 mt-8"><button @click="showAddTripModal = false" class="flex-1 py-3 bg-gray-100 text-gray-500 rounded-xl font-bold border border-gray-200">取消</button><button @click="createTrip" class="flex-1 py-3 bg-blue-600 text-white rounded-xl font-bold shadow-lg">建立</button></div>
+        </div>
+    </div>
+    
+    <!-- Edit Plan Modal -->
+    <div v-if="showPlanModal" class="fixed inset-0 bg-black/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" @click.self="showPlanModal=false">
+        <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-6 animate-fade">
+             <div class="flex justify-between items-center mb-4 border-b border-gray-100 pb-3"><h3 class="font-bold text-lg text-gray-800">編輯行程</h3><button @click="showPlanModal=false" class="text-gray-400"><i class="fas fa-times"></i></button></div>
+             <div class="space-y-4">
+                 <div class="flex gap-3"><div class="w-1/3"><label class="text-xs font-bold text-gray-500">時間</label><input type="time" v-model="editingPlan.time" class="w-full border-2 border-gray-100 p-2 rounded-lg"></div><div class="flex-1"><label class="text-xs font-bold text-gray-500">標題</label><input v-model="editingPlan.title" class="w-full border-2 border-gray-100 p-2 rounded-lg" placeholder="行程標題"></div></div>
+                 <div><label class="text-xs font-bold text-gray-500">交通方式</label><select v-model="editingPlan.transport" class="w-full border-2 border-gray-100 p-2 rounded-lg bg-white"><option value="">(無)</option><option>步行</option><option>地鐵</option><option>巴士</option><option>計程車</option><option>火車</option><option>飛機</option></select></div>
+                 <div><label class="text-xs font-bold text-gray-500">地點 / 備註</label><div class="flex items-center gap-2"><input v-model="editingPlan.placeName" class="flex-1 border-2 border-gray-100 p-2 rounded-lg" placeholder="地點或備註"><a :href="getMapUrl(editingPlan.placeName)" target="_blank" class="bg-gray-100 text-gray-500 hover:text-blue-600 px-3 py-2 rounded-lg font-bold text-sm transition-colors flex items-center justify-center" @click="if(!editingPlan.placeName) { $event.preventDefault(); alert('請先輸入地點'); }"><i class="fas fa-map-marked-alt"></i></a></div></div>
+                 <button @click="savePlan" class="w-full bg-blue-600 text-white py-3 rounded-xl font-bold shadow-lg mt-2">儲存行程</button>
+             </div>
+        </div>
+    </div>
+    
+    <!-- Expense Modal -->
+    <div v-if="showExpenseModal" class="fixed inset-0 bg-black/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" @click.self="showExpenseModal=false">
+        <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-6 animate-fade">
+             <h3 class="font-bold text-lg mb-4">{{ editingExpense.id ? '編輯消費' : '記一筆' }}</h3>
+             <div class="space-y-4">
+                 <div><label class="text-xs font-bold text-gray-500">項目</label><input v-model="editingExpense.title" class="w-full border-2 border-gray-100 p-2 rounded-lg" placeholder="例如：章魚燒"></div>
+                 <div><label class="text-xs font-bold text-gray-500">金額 (TWD)</label><input type="number" v-model="editingExpense.amount" class="w-full border-2 border-gray-100 p-2 rounded-lg font-mono" placeholder="¥"></div>
+                 <div><label class="text-xs font-bold text-gray-500">類別</label><select v-model="editingExpense.type" class="w-full border-2 border-gray-100 p-2 rounded-lg bg-white"><option>餐飲</option><option>交通</option><option>購物</option><option>住宿</option><option>其他</option></select></div>
+                 
+                 <div>
+                     <label class="text-xs font-bold text-gray-500 mb-1 block">分帳模式</label>
+                     <div class="grid grid-cols-3 gap-2">
+                         <button @click="editingExpense.splitType = 'shared'" class="py-2 rounded-lg text-xs font-bold border transition-all flex flex-col items-center gap-1" :class="editingExpense.splitType === 'shared' ? 'bg-blue-50 border-blue-500 text-blue-600' : 'border-gray-100 text-gray-400'"><i class="fas fa-users text-base"></i> 共同分攤</button>
+                         <button @click="editingExpense.splitType = 'personal'" class="py-2 rounded-lg text-xs font-bold border transition-all flex flex-col items-center gap-1" :class="editingExpense.splitType === 'personal' ? 'bg-orange-50 border-orange-400 text-orange-500' : 'border-gray-100 text-gray-400'"><i class="fas fa-user text-base"></i> 個人消費</button>
+                         <button @click="editingExpense.splitType = 'advance'" class="py-2 rounded-lg text-xs font-bold border transition-all flex flex-col items-center gap-1" :class="editingExpense.splitType === 'advance' ? 'bg-purple-50 border-purple-500 text-purple-600' : 'border-gray-200 text-gray-400'"><i class="fas fa-hand-holding-usd text-base"></i> 幫人代墊</button>
+                     </div>
+                     <p class="text-[10px] text-gray-400 mt-2 text-center" v-if="editingExpense.splitType === 'shared'">2 人平分，費用計入我的支出一半</p>
+                     <p class="text-[10px] text-gray-400 mt-2 text-center" v-if="editingExpense.splitType === 'personal'">不分帳，費用全額計入我的支出</p>
+                     <p class="text-[10px] text-gray-400 mt-2 text-center" v-if="editingExpense.splitType === 'advance'">全額算對方欠我，<span class="text-red-500">不扣我的預算</span></p>
+                 </div>
+
+                 <div>
+                     <label class="text-xs font-bold text-gray-500">誰先付錢？</label>
+                     <div class="flex gap-2 mt-1">
+                         <button @click="editingExpense.payer = 'me'" class="flex-1 py-2 rounded-lg text-sm font-bold border transition-colors" :class="editingExpense.payer === 'me' ? 'bg-emerald-50 border-emerald-500 text-emerald-600' : 'border-gray-200 text-gray-500'">我先付</button>
+                         <button @click="editingExpense.payer = 'others'" class="flex-1 py-2 rounded-lg text-sm font-bold border transition-colors" :class="editingExpense.payer === 'others' ? 'bg-emerald-50 border-emerald-500 text-emerald-600' : 'border-gray-200 text-gray-500'">他人付</button>
+                     </div>
+                 </div>
+
+                 <button @click="saveExpense" class="w-full bg-yellow-500 text-white py-3 rounded-xl font-bold shadow-lg mt-2">儲存消費</button>
+             </div>
+        </div>
+    </div>
+    
+    <!-- 收藏編輯 Modal -->
+    <div v-if="showCollectionModal" class="fixed inset-0 bg-black/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" @click.self="showCollectionModal=false">
+        <div class="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-6 animate-fade">
+             <h3 class="font-bold text-lg mb-4 text-gray-800">編輯收藏</h3>
+             <div class="space-y-4">
+                 <div><label class="text-xs font-bold text-gray-500">分類</label><select v-model="editingCollection.type" class="w-full border-2 border-gray-100 p-2 rounded-lg bg-white"><option value="toy">模玩</option><option value="spot">景點</option><option value="food">美食</option></select></div>
+                 <div><label class="text-xs font-bold text-gray-500">名稱</label><input v-model="editingCollection.name" class="w-full border-2 border-gray-100 p-2 rounded-lg"></div>
+                 <div><label class="text-xs font-bold text-gray-500">區域</label><input v-model="editingCollection.area" class="w-full border-2 border-gray-100 p-2 rounded-lg"></div>
+                 <div><label class="text-xs font-bold text-gray-500">相關連結</label><input v-model="editingCollection.url" class="w-full border-2 border-gray-100 p-2 rounded-lg" placeholder="https://..."></div>
+                 <div><label class="text-xs font-bold text-gray-500">備註</label><textarea v-model="editingCollection.note" class="w-full border-2 border-gray-100 p-2 rounded-lg" rows="3"></textarea></div>
+                 <button @click="saveCollection" class="w-full bg-rose-500 text-white py-3 rounded-xl font-bold shadow-lg mt-2">儲存收藏</button>
+             </div>
+        </div>
+    </div>
+
+    <!-- 7. 旅程設定 Modal -->
+    <div v-if="showTripSettingsModal" class="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-4 backdrop-blur-sm" @click.self="showTripSettingsModal=false">
+        <div class="bg-white w-full max-w-sm rounded-2xl p-6 shadow-2xl animate-fade">
+             <h3 class="font-bold text-xl text-gray-800 mb-4">修改旅程設定</h3>
+             <div class="space-y-4"><div><label class="block text-xs font-bold text-gray-500 mb-1">名稱</label><input v-model="editingTripSettings.title" class="w-full border-2 border-gray-100 p-3 rounded-xl focus:border-blue-500 outline-none"></div><div class="grid grid-cols-2 gap-3"><div><label class="block text-xs font-bold text-gray-500 mb-1">出發</label><input type="date" v-model="editingTripSettings.startDate" class="w-full border-2 border-gray-100 p-3 rounded-xl"></div><div><label class="block text-xs font-bold text-gray-500 mb-1">結束</label><input type="date" v-model="editingTripSettings.endDate" class="w-full border-2 border-gray-100 p-3 rounded-xl"></div></div></div>
+             <div class="flex gap-3 mt-6"><button @click="showTripSettingsModal=false" class="flex-1 py-3 bg-gray-100 text-gray-600 rounded-xl font-bold">取消</button><button @click="saveTripSettings" class="flex-1 py-3 bg-blue-600 text-white rounded-xl font-bold shadow-lg">儲存</button></div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    const { createApp, ref, computed, watch, onMounted } = Vue;
+
+    createApp({
+        setup() {
+            // Data & Core - With Safe Loading
+            const currentView = ref('home'); const currentTripId = ref(null);
+            
+            // 安全讀取資料，防止 JSON 錯誤導致崩潰
+            let initialTrips = [];
+            let initialData = {};
+            let initialRates = { JPY: 0.22, USD: 31.5, KRW: 0.024, CNY: 4.4, EUR: 34.2, AUD: 20.8 };
+            
+            try {
+                const t = localStorage.getItem('allTrips');
+                if(t) initialTrips = JSON.parse(t);
+                else initialTrips = [{ id: 1, title: '範例：北海道之旅', startDate: '2026-10-29', endDate: '2026-11-04', theme: 'purple' }];
+                
+                const d = localStorage.getItem('allTripsData');
+                if(d) initialData = JSON.parse(d);
+                
+                const r = localStorage.getItem('savedRates');
+                if(r) initialRates = JSON.parse(r);
+            } catch(e) {
+                console.error("Data load error", e);
+                // 若資料損壞，使用預設值，不讓 App 當機
+            }
+
+            const trips = ref(initialTrips);
+            const allTripsData = ref(initialData);
+            const rates = ref(initialRates);
+            
+            const currentTrip = computed(() => trips.value.find(t => t.id === currentTripId.value) || {});
+            const currentTripData = computed(() => {
+                if (!currentTripId.value) return {};
+                if (!allTripsData.value[currentTripId.value]) initTripData(currentTripId.value, currentTrip.value.startDate, currentTrip.value.endDate);
+                return allTripsData.value[currentTripId.value];
+            });
+
+            // ADDED MISSING REFS
+            const currentDayIndex = ref(0);
+            const currentDayPlans = computed(() => {
+                const days = currentTripData.value.days;
+                return (days && days[currentDayIndex.value]) ? days[currentDayIndex.value].plans : [];
+            });
+
+            const myTotalCost = computed(() => {
+                const exps = currentTripData.value.expenses || [];
+                return exps.reduce((sum, e) => {
+                    const amt = Number(e.amount);
+                    if (e.splitType === 'personal') { if (e.payer === 'me') return sum + amt; return sum; }
+                    else if (e.splitType === 'advance') { if (e.payer === 'others') return sum + amt; return sum; }
+                    else { return sum + (amt / 2); }
+                }, 0);
+            });
+            const isOverBudget = computed(() => myTotalCost.value > (currentTripData.value.budget || 0));
+            const totalExpense = computed(() => (currentTripData.value.expenses||[]).reduce((s,i)=>s+Number(i.amount),0));
+            const splitResult = computed(() => {
+                const exps = currentTripData.value.expenses || [];
+                let balance = 0;
+                exps.forEach(e => {
+                    const amt = Number(e.amount);
+                    if (e.splitType === 'shared') { if (e.payer === 'me') balance += amt / 2; else balance -= amt / 2; }
+                    else if (e.splitType === 'advance') { if (e.payer === 'me') balance += amt; else balance -= amt; }
+                });
+                return balance;
+            });
+
+            const initTripData = (id, start, end) => {
+                const days = []; let curr = new Date(start); const last = new Date(end);
+                while (curr <= last) { days.push({ date: curr.toISOString().split('T')[0], plans: [] }); curr.setDate(curr.getDate() + 1); }
+                allTripsData.value[id] = { days, expenses: [], shopping: [], prep: [], collections: { toy: [], spot: [], food: [] }, budget: 20000 };
+            };
+
+            const saveAll = () => { localStorage.setItem('allTrips', JSON.stringify(trips.value)); localStorage.setItem('allTripsData', JSON.stringify(allTripsData.value)); };
+            const formatDateSimple = (d) => { const date = new Date(d); return `${date.getMonth()+1}/${date.getDate()}`; };
+            const getGradient = (t) => ({purple:'bg-gradient-to-br from-purple-500 to-indigo-600',green:'bg-gradient-to-br from-emerald-400 to-teal-600',blue:'bg-gradient-to-br from-blue-400 to-cyan-600',orange:'bg-gradient-to-br from-orange-400 to-pink-600'}[t]||'bg-gradient-to-br from-purple-500 to-indigo-600');
+            const getThemeBg = (c) => ({purple:'bg-purple-500',green:'bg-emerald-500',blue:'bg-blue-500',orange:'bg-orange-500'}[c]);
+            const getThemeRing = (c) => ({purple:'purple-500',green:'emerald-500',blue:'blue-500',orange:'orange-500'}[c]);
+            const getDuration = (s, e) => Math.ceil((new Date(e) - new Date(s))/(86400000)) + 1;
+            const getDaysLeft = (s) => { const diff = Math.ceil((new Date(s) - new Date().setHours(0,0,0,0))/(86400000)); return diff < 0 ? '已結束' : diff === 0 ? '今天' : `剩 ${diff} 天`; };
+            const getExpenseColor = (t) => ({'餐飲':'bg-orange-500','交通':'bg-blue-500','購物':'bg-pink-500'}[t]||'bg-gray-400');
+            const getCollectionTypeName = (t) => ({toy:'模玩',spot:'景點',food:'美食'}[t]);
+
+            const showAddTripModal = ref(false); const newTrip = ref({ title: '', startDate: '', endDate: '', theme: 'purple' });
+            const openAddTripModal = () => { newTrip.value = { title:'', startDate: new Date().toISOString().split('T')[0], endDate:'', theme:'purple' }; showAddTripModal.value=true; };
+            const createTrip = () => { if(!newTrip.value.title || !newTrip.value.endDate) return alert('請填寫完整'); const id = Date.now(); trips.value.push({ id, ...newTrip.value }); initTripData(id, newTrip.value.startDate, newTrip.value.endDate); saveAll(); showAddTripModal.value=false; };
+            const duplicateTrip = (t) => { const id = Date.now(); trips.value.push({ ...t, id, title: t.title+' (副本)' }); if(allTripsData.value[t.id]) allTripsData.value[id] = JSON.parse(JSON.stringify(allTripsData.value[t.id])); saveAll(); };
+            const showDeleteModal = ref(false); const deleteTarget = ref({ type: '', id: null });
+            const confirmDelete = (type, id) => { deleteTarget.value = { type, id }; showDeleteModal.value = true; };
+            const executeDelete = () => { const { type, id } = deleteTarget.value; if (type === 'trip') { trips.value = trips.value.filter(t => t.id !== id); delete allTripsData.value[id]; } else if (type === 'plan') { const plans = currentTripData.value.days[currentDayIndex.value].plans; const idx = plans.findIndex(p => p.id === id); if (idx !== -1) plans.splice(idx, 1); } else if (type === 'expense') { const exps = currentTripData.value.expenses; const idx = exps.findIndex(e => e.id === id); if (idx !== -1) exps.splice(idx, 1); } else if (type === 'list-shopping') { currentTripData.value.shopping.splice(id, 1); } else if (type === 'list-prep') { currentTripData.value.prep.splice(id, 1); } else if (type === 'collection') { const list = currentTripData.value.collections[collectionTab.value]; const idx = list.findIndex(c => c.id === id); if (idx !== -1) list.splice(idx, 1); } saveAll(); showDeleteModal.value = false; };
+            
+            const openAddModal = () => { if(activeTab.value==='money') { editingExpense.value = { id:null, title:'', amount:'', type:'餐飲', date: new Date().toISOString().split('T')[0], payer: 'me', splitType: 'shared' }; showExpenseModal.value=true; } else if(activeTab.value==='itinerary') { editingPlan.value = { id:null, time:'10:00', title:'', transport:'', placeName:'' }; showPlanModal.value=true; } };
+            const openEditPlan = (idx) => { editingPlan.value = JSON.parse(JSON.stringify(currentDayPlans.value[idx])); showPlanModal.value=true; };
+            const editExpense = (idx) => { const ex = currentTripData.value.expenses[idx]; if(!ex.splitType) ex.splitType = 'shared'; if(!ex.payer) ex.payer = 'me'; editingExpense.value = JSON.parse(JSON.stringify(ex)); showExpenseModal.value=true; };
+            const savePlan = () => { const p = editingPlan.value; if(!p.title) return; const plans = currentTripData.value.days[currentDayIndex.value].plans; if(p.id) { const idx = plans.findIndex(x=>x.id===p.id); if(idx!==-1) plans[idx]=p; } else { p.id=Date.now(); plans.push(p); plans.sort((a,b)=>a.time.localeCompare(b.time)); } saveAll(); showPlanModal.value=false; };
+            const saveExpense = () => { const e = editingExpense.value; if(!e.title) return; const exps = currentTripData.value.expenses; if(e.id) { const idx = exps.findIndex(x=>x.id===e.id); if(idx!==-1) exps[idx]=e; } else { e.id=Date.now(); exps.unshift(e); } saveAll(); showExpenseModal.value=false; };
+            
+            // List logic variables
+            const showListModal = ref(false);
+            const listType = ref('shopping');
+            const newList = ref({ name: '' });
+            const openAddList = (type) => { listType.value = type; newList.value = { name: '' }; showListModal.value = true; };
+            const saveList = () => { if(!newList.value.name) return; if(!currentTripData.value[listType.value]) currentTripData.value[listType.value]=[]; currentTripData.value[listType.value].push({id:Date.now(), name:newList.value.name, checked:false}); saveAll(); showListModal.value=false; };
+            
+            const openAddCollectionModal = () => { editingCollection.value = { id: null, type: collectionTab.value, name: '', area: '', note: '', url: '', visited: false }; showCollectionModal.value = true; };
+            const editCollection = (item) => { if(item.visited === undefined) item.visited = false; editingCollection.value = { ...JSON.parse(JSON.stringify(item)), type: collectionTab.value }; showCollectionModal.value = true; };
+            const saveCollection = () => { ensureCollectionData(); const item = editingCollection.value; if(!item.name) return; const types = ['toy', 'spot', 'food']; if (item.id) { types.forEach(t => { const list = currentTripData.value.collections[t]; const idx = list.findIndex(c => c.id === item.id); if (idx !== -1) list.splice(idx, 1); }); } else { item.id = Date.now(); } if(item.visited === undefined) item.visited = false; currentTripData.value.collections[item.type].push(item); collectionTab.value = item.type; saveAll(); showCollectionModal.value = false; };
+            
+            const handleCenterButton = () => { if (activeTab.value === 'collection') openAddCollectionModal(); else openAddModal(); };
+            const collectionTab = ref('toy'); const collectionSearch = ref(''); const quickCollectionName = ref(''); const quickAddType = ref('toy'); const showCollectionModal = ref(false); const editingCollection = ref({}); const sortByArea = ref(false);
+            watch(collectionTab, (newVal) => { quickAddType.value = newVal; sortByArea.value = false; });
+            const ensureCollectionData = () => { if(!currentTripData.value.collections) currentTripData.value.collections = { toy:[], spot:[], food:[] }; if(Array.isArray(currentTripData.value.collections)) currentTripData.value.collections = { toy:[], spot:[], food:[] }; };
+            const currentCollectionList = computed(() => { ensureCollectionData(); let list = currentTripData.value.collections[collectionTab.value] || []; if (sortByArea.value) { list = [...list].sort((a, b) => (a.area || '').localeCompare(b.area || '', 'zh-Hant')); } return list; });
+            const toggleSortArea = () => { sortByArea.value = !sortByArea.value; };
+            const getMapUrl = (query) => query ? `https://www.google.com/maps?q=${encodeURIComponent(query)}` : 'javascript:void(0)';
+            const triggerSearch = () => { if(!collectionSearch.value) return; window.open(getMapUrl(collectionSearch.value), '_blank'); };
+            const formatUrl = (url) => { if (!url) return 'javascript:void(0)'; return url.startsWith('http') ? url : 'https://' + url; };
+            const quickAddCollection = () => { if(!quickCollectionName.value) return; ensureCollectionData(); const name = quickCollectionName.value; const type = quickAddType.value; currentTripData.value.collections[type].push({ id:Date.now(), name: name, area: '', note: '', url: '', visited: false }); collectionTab.value = type; window.open(getMapUrl(name), '_blank'); quickCollectionName.value = ''; saveAll(); };
+
+            const showTripSettingsModal = ref(false); const editingTripSettings = ref({ title: '', startDate: '', endDate: '' });
+            const openTripSettings = () => { editingTripSettings.value = JSON.parse(JSON.stringify(currentTrip.value)); showTripSettingsModal.value = true; };
+            const saveTripSettings = () => { const updated = editingTripSettings.value; const idx = trips.value.findIndex(t => t.id === updated.id); if (idx !== -1) { trips.value[idx] = updated; const oldDays = allTripsData.value[updated.id].days || []; const newDays = []; let curr = new Date(updated.startDate); const last = new Date(updated.endDate); let i = 0; while (curr <= last) { const dateStr = curr.toISOString().split('T')[0]; if (i < oldDays.length) { newDays.push({ ...oldDays[i], date: dateStr }); } else { newDays.push({ date: dateStr, plans: [] }); } curr.setDate(curr.getDate() + 1); i++; } allTripsData.value[updated.id].days = newDays; saveAll(); showTripSettingsModal.value = false; } };
+            
+            const showDataModal = ref(false);
+            
+            // 獨立的關閉函式，避免 inline click 失效
+            const closeBackup = () => { showDataModal.value = false; };
+
+            const exportData = () => { const data = { trips: localStorage.getItem('allTrips'), tripsData: localStorage.getItem('allTripsData'), rates: localStorage.getItem('savedRates'), lastUpdated: localStorage.getItem('ratesLastUpdated') }; const blob = new Blob([JSON.stringify(data)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `travel_backup_${new Date().toISOString().slice(0,10)}.json`; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url); };
+            const importData = (event) => { const file = event.target.files[0]; if (!file) return; if (!confirm('匯入將覆蓋資料，確定嗎？')) { event.target.value = ''; return; } const reader = new FileReader(); reader.onload = (e) => { try { const data = JSON.parse(e.target.result); if (data.trips) localStorage.setItem('allTrips', data.trips); if (data.tripsData) localStorage.setItem('allTripsData', data.tripsData); if (data.rates) localStorage.setItem('savedRates', data.rates); if (data.lastUpdated) localStorage.setItem('ratesLastUpdated', data.lastUpdated); alert('資料還原成功！'); location.reload(); } catch (err) { alert('檔案格式錯誤'); } }; reader.readAsText(file); };
+            const quickPlanInput = ref('');
+            const quickAddPlan = () => { if(!quickPlanInput.value) return; const input = quickPlanInput.value; const timeMatch = input.match(/^(\d{1,2}[:：]\d{2})\s*(.*)/); let time = ''; let title = ''; if (timeMatch) { time = timeMatch[1].replace('：', ':'); title = timeMatch[2] || '新行程'; } else { title = input; const plans = currentDayPlans.value; if (plans.length > 0) { const lastTime = plans[plans.length - 1].time; const [h, m] = lastTime.split(':').map(Number); const nextH = (h + 1) % 24; time = `${String(nextH).padStart(2, '0')}:${String(m).padStart(2, '0')}`; } else { time = '09:00'; } } currentTripData.value.days[currentDayIndex.value].plans.push({ id: Date.now(), time: time, title: title, transport: '', placeName: '' }); currentTripData.value.days[currentDayIndex.value].plans.sort((a,b)=>a.time.localeCompare(b.time)); quickPlanInput.value = ''; saveAll(); };
+            
+            // Auto Rates
+            const showRateEdit = ref(false); const loadingRates = ref(false); const lastUpdated = ref(localStorage.getItem('ratesLastUpdated') || '尚未更新'); 
+            // Removed duplicate rates declaration here to fix SyntaxError
+
+            const fetchRates = async () => { loadingRates.value = true; try { const res = await fetch('https://open.er-api.com/v6/latest/TWD'); const data = await res.json(); if(data && data.rates) { rates.value.JPY = parseFloat((1 / data.rates.JPY).toFixed(4)); rates.value.USD = parseFloat((1 / data.rates.USD).toFixed(2)); rates.value.KRW = parseFloat((1 / data.rates.KRW).toFixed(4)); rates.value.CNY = parseFloat((1 / data.rates.CNY).toFixed(3)); rates.value.EUR = parseFloat((1 / data.rates.EUR).toFixed(2)); rates.value.AUD = parseFloat((1 / data.rates.AUD).toFixed(2)); const now = new Date(); lastUpdated.value = `${now.getMonth()+1}/${now.getDate()} ${now.getHours()}:${String(now.getMinutes()).padStart(2,'0')}`; localStorage.setItem('savedRates', JSON.stringify(rates.value)); localStorage.setItem('ratesLastUpdated', lastUpdated.value); } } catch (e) { alert('匯率更新失敗'); } finally { loadingRates.value = false; } };
+            onMounted(() => { fetchRates(); });
+            const calcCurrency = ref('JPY'); const calcAmount = ref(''); const calcDirection = ref('toTWD'); const calcResult = computed(() => { const amt = parseFloat(calcAmount.value); if (isNaN(amt)) return 0; const rate = rates.value[calcCurrency.value]; if (calcDirection.value === 'toTWD') return (amt * rate).toFixed(0); else return (amt / rate).toFixed(2); });
+
+            // Budget Variables
+            const showBudgetModal = ref(false);
+            const newBudget = ref(0);
+            const openBudgetModal = () => { newBudget.value = currentTripData.value.budget || 0; showBudgetModal.value = true; };
+            const saveBudget = () => { currentTripData.value.budget = newBudget.value; saveAll(); showBudgetModal.value = false; };
+
+            const editingPlan = ref({});
+            const showPlanModal = ref(false);
+            const editingExpense = ref({});
+            const showExpenseModal = ref(false);
+            const activeTab = ref('itinerary');
+
+            const enterTrip = (id) => {
+                currentTripId.value = id;
+                currentView.value = 'detail';
+            };
+            
+            const backToHome = () => {
+                currentView.value = 'home';
+                currentTripId.value = null;
+            };
+
+            return {
+                currentView, trips, showAddTripModal, newTrip, getGradient, getThemeBg, getThemeRing, getDuration, getDaysLeft, openAddTripModal, createTrip, duplicateTrip, enterTrip, backToHome,
+                currentTrip, activeTab, currentDayIndex, currentTripData, currentDayPlans, totalExpense, formatDateSimple, openAddModal, showPlanModal, editingPlan, savePlan, openEditPlan, showExpenseModal, editingExpense, saveExpense, editExpense, getExpenseColor, openAddList, saveAll,
+                confirmDelete, executeDelete, showDeleteModal,
+                collectionTab, collectionSearch, quickCollectionName, quickAddType, quickAddCollection, currentCollectionList, getCollectionTypeName, showCollectionModal, editingCollection, openAddCollectionModal, editCollection, saveCollection, handleCenterButton,
+                getMapUrl, triggerSearch, formatUrl, sortByArea, toggleSortArea,
+                showListModal, listType, newList, saveList, // List
+                showRateEdit, rates, calcCurrency, calcAmount, calcDirection, calcResult, // Currency
+                splitResult, showBudgetModal, newBudget, openBudgetModal, saveBudget, myTotalCost, isOverBudget, // Budget & Split
+                loadingRates, lastUpdated, fetchRates, // Auto Rates
+                showTripSettingsModal, editingTripSettings, openTripSettings, saveTripSettings, // Trip Settings
+                quickPlanInput, quickAddPlan, // Quick Plan
+                showDataModal, exportData, importData, closeBackup // Backup
+            };
+        }
+    }).mount('#app');
+</script>
+</body>
+</html>
